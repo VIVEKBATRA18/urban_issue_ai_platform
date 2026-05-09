@@ -56,7 +56,7 @@ The backend health endpoint should then be available at `http://localhost:8000/h
 
 - On first backend startup, the app may create `data/` sample images and `app/artifacts/` model files automatically.
 - Admin defaults come from [app/utils/constants.py](C:\Users\vivek\OneDrive\Desktop\PRACTICUM\URBAN-ISSUE-AI-PLATFORM-COMPLETE-2.O-da9273c1387ebb62b856032bc6785d0d7131d7f6\app\utils\constants.py):
-  - email: `admin@urbanissues.local`
+  - email: `admin@urbanissues.com`
   - password: `ChangeMe@123`
 - The backend uses TensorFlow, so the initial install can take a while.
 

@@ -2,6 +2,7 @@ import tensorflow as tf
 from tensorflow.keras import layers, models
 
 from app.utils.constants import CNN_WEIGHTS_PATH, IMAGE_SIZE, NUM_CLASSES
+from app.utils.preprocessing_improved import train_cnn_with_class_weights
 
 
 def build_feature_extractor() -> tf.keras.Model:
@@ -41,13 +42,27 @@ def build_cnn_model() -> tf.keras.Model:
     return model
 
 
-def load_or_train_cnn(cnn_model: tf.keras.Model, x_train: tf.Tensor, y_train: tf.Tensor) -> tf.keras.Model:
+def load_or_train_cnn(
+    cnn_model: tf.keras.Model,
+    x_train: tf.Tensor,
+    y_train: tf.Tensor,
+    x_val: tf.Tensor,
+    y_val: tf.Tensor,
+) -> tf.keras.Model:
     if CNN_WEIGHTS_PATH.exists():
         cnn_model.load_weights(CNN_WEIGHTS_PATH)
         return cnn_model
 
-    cnn_model.fit(x_train, y_train, epochs=2, batch_size=8, verbose=0)
-    cnn_model.save_weights(CNN_WEIGHTS_PATH)
+    cnn_model = train_cnn_with_class_weights(
+        cnn_model,
+        x_train,
+        y_train,
+        x_val,
+        y_val,
+        epochs=50,
+        batch_size=32,
+        output_weights_path=CNN_WEIGHTS_PATH,
+    )
     return cnn_model
 
 

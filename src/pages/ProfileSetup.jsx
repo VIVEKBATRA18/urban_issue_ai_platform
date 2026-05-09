@@ -1,5 +1,8 @@
 import React, { useState, useEffect } from "react";
 import Navbar from "../components/Navbar";
+// --- FIREBASE IMPORTS ---
+import { db } from "../firebase";
+import { doc, setDoc, getDoc } from "firebase/firestore";
 
 export default function ProfileSetup() {
   const [citizen, setCitizen] = useState(null);
@@ -14,28 +17,78 @@ export default function ProfileSetup() {
   });
 
   useEffect(() => {
-    // Load existing login data
-    const savedCitizen = JSON.parse(localStorage.getItem("citizen"));
-    if (savedCitizen) {
+    const loadProfileData = async () => {
+      // Load existing login data
+      const savedCitizen = JSON.parse(localStorage.getItem("citizen"));
+      if (!savedCitizen) {
+        window.location.href = "/login";
+        return;
+      }
+
       setCitizen(savedCitizen);
       setProfileImage(savedCitizen.picture || savedCitizen.photo || "");
-      
-      setFormData({
-        fullName: savedCitizen.fullName || savedCitizen.name || "",
-        phone: savedCitizen.phone || "",
-        address: savedCitizen.address || "",
-        wardNo: savedCitizen.wardNo || "",
-        dob: savedCitizen.dob || "",
-        city: savedCitizen.city || "" 
-      });
 
-      const isEditMode = window.location.search.includes("edit=true");
-      if (savedCitizen.isProfileComplete && !isEditMode) {
-        window.location.href = "/citizen";
+      // Try to load existing profile from Firebase
+      try {
+        const profileRef = doc(db, "citizens", savedCitizen.uid);
+        const profileSnap = await getDoc(profileRef);
+
+        if (profileSnap.exists()) {
+          const firebaseProfile = profileSnap.data();
+          console.log("Loaded existing profile from Firebase:", firebaseProfile);
+
+          setFormData({
+            fullName: firebaseProfile.fullName || savedCitizen.name || "",
+            phone: firebaseProfile.phone || "",
+            address: firebaseProfile.address || "",
+            wardNo: firebaseProfile.wardNo || "",
+            dob: firebaseProfile.dob || "",
+            city: firebaseProfile.city || ""
+          });
+
+          setProfileImage(firebaseProfile.picture || savedCitizen.photo || "");
+
+          // Update localStorage with Firebase data
+          const updatedCitizen = {
+            ...savedCitizen,
+            ...firebaseProfile,
+            isProfileComplete: true
+          };
+          localStorage.setItem("citizen", JSON.stringify(updatedCitizen));
+          setCitizen(updatedCitizen);
+
+          // If profile is complete and not in edit mode, redirect to dashboard
+          const isEditMode = window.location.search.includes("edit=true");
+          if (!isEditMode) {
+            window.location.href = "/citizen";
+            return;
+          }
+        } else {
+          // No Firebase profile, use localStorage data
+          setFormData({
+            fullName: savedCitizen.fullName || savedCitizen.name || "",
+            phone: savedCitizen.phone || "",
+            address: savedCitizen.address || "",
+            wardNo: savedCitizen.wardNo || "",
+            dob: savedCitizen.dob || "",
+            city: savedCitizen.city || ""
+          });
+        }
+      } catch (error) {
+        console.error("Error loading profile from Firebase:", error);
+        // Fallback to localStorage data
+        setFormData({
+          fullName: savedCitizen.fullName || savedCitizen.name || "",
+          phone: savedCitizen.phone || "",
+          address: savedCitizen.address || "",
+          wardNo: savedCitizen.wardNo || "",
+          dob: savedCitizen.dob || "",
+          city: savedCitizen.city || ""
+        });
       }
-    } else {
-      window.location.href = "/login";
-    }
+    };
+
+    loadProfileData();
   }, []);
 
   // --- UPDATED: HANDLES IMAGE WITH COMPRESSION ---
@@ -65,7 +118,7 @@ export default function ProfileSetup() {
     }
   };
 
-  const handleSaveProfile = (e) => {
+  const handleSaveProfile = async (e) => {
     e.preventDefault();
 
     if (!formData.fullName || !formData.phone || !formData.city) {
@@ -73,20 +126,47 @@ export default function ProfileSetup() {
       return;
     }
 
-    // UPDATE DATA WITH THE COMPRESSED IMAGE AND COMPLETE FLAG
-    const updatedCitizen = {
-      ...citizen,
-      ...formData,
-      picture: profileImage, 
-      isProfileComplete: true, // This is the KEY for App.jsx protection
-      setupDate: new Date().toLocaleDateString()
-    };
+    try {
+      // UPDATE DATA WITH THE COMPRESSED IMAGE AND COMPLETE FLAG
+      const updatedCitizen = {
+        ...citizen,
+        ...formData,
+        picture: profileImage,
+        isProfileComplete: true, // This is the KEY for App.jsx protection
+        setupDate: new Date().toLocaleDateString(),
+        lastUpdated: new Date().toISOString()
+      };
 
-    localStorage.setItem("citizen", JSON.stringify(updatedCitizen));
-    alert("✅ Profile Securely Verified!");
-    
-    // Smooth transition to dashboard
-    window.location.href = "/citizen"; 
+      // Try to save to Firebase, but don't fail if it doesn't work
+      try {
+        // Save to Firebase
+        const profileRef = doc(db, "citizens", citizen.uid);
+        await setDoc(profileRef, {
+          uid: citizen.uid,
+          email: citizen.email,
+          name: citizen.name,
+          ...formData,
+          picture: profileImage,
+          isProfileComplete: true,
+          setupDate: updatedCitizen.setupDate,
+          lastUpdated: updatedCitizen.lastUpdated
+        });
+        console.log("Profile saved to Firebase successfully");
+      } catch (firebaseError) {
+        console.warn("Firebase save failed, continuing with localStorage only:", firebaseError);
+      }
+
+      // Always save to localStorage
+      localStorage.setItem("citizen", JSON.stringify(updatedCitizen));
+
+      alert("✅ Profile Saved Successfully!");
+
+      // Smooth transition to dashboard
+      window.location.href = "/citizen";
+    } catch (error) {
+      console.error("Error saving profile:", error);
+      alert("❌ Error saving profile. Please try again.");
+    }
   };
 
   return (

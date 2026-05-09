@@ -15,11 +15,33 @@ from app.utils.constants import (
 
 
 def _train_and_save_models(x_train: np.ndarray, y_train: np.ndarray) -> Dict[str, object]:
-    rf = RandomForestClassifier(n_estimators=80, random_state=42)
-    svm = SVC(probability=True, kernel="rbf", gamma="scale", random_state=42)
-    lr = LogisticRegression(max_iter=300)
+    """Train classical models with class weighting and save the artifacts."""
+    from sklearn.utils.class_weight import compute_class_weight
 
-    rf.fit(x_train, y_train)
+    class_weights = compute_class_weight(
+        class_weight="balanced",
+        classes=np.unique(y_train),
+        y=y_train,
+    )
+    sample_weights = np.array([class_weights[int(label)] for label in y_train])
+    class_weight_dict = dict(enumerate(class_weights))
+
+    rf = RandomForestClassifier(
+        n_estimators=100,
+        max_depth=15,
+        random_state=42,
+        n_jobs=-1,
+    )
+    svm = SVC(
+        probability=True,
+        kernel="rbf",
+        gamma="scale",
+        class_weight="balanced",
+        random_state=42,
+    )
+    lr = LogisticRegression(max_iter=500, class_weight="balanced")
+
+    rf.fit(x_train, y_train, sample_weight=sample_weights)
     svm.fit(x_train, y_train)
     lr.fit(x_train, y_train)
 

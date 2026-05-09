@@ -103,6 +103,7 @@ export default function AdminLogin() {
 
         .input-group { text-align: left; margin-bottom: 20px; }
         .input-group label { color: #3b82f6; font-size: 0.7rem; font-weight: bold; margin-bottom: 5px; display: block; }
+        .hint-text { margin-top: 16px; color: #94a3b8; font-size: 0.85rem; line-height: 1.4; }
         
         input {
           width: 100%;
@@ -173,7 +174,7 @@ export default function AdminLogin() {
         
         <form onSubmit={handleLogin}>
           <div className="input-group">
-            <label>SOURCE_EMAIL</label>
+            <label>Admin Email</label>
             <input
               type="email"
               value={email}
@@ -183,7 +184,7 @@ export default function AdminLogin() {
           </div>
 
           <div className="input-group">
-            <label>ENCRYPTION_KEY</label>
+            <label>Password</label>
             <input
               type="password"
               value={password}
@@ -195,6 +196,11 @@ export default function AdminLogin() {
           <button type="submit" className="btn" disabled={loading}>
             {loading ? "DECRYPTING..." : "ENTER SYSTEM"}
           </button>
+          <div className="hint-text">
+            Default admin credentials:
+            <br />Email: <strong>admin@urbanissues.com</strong>
+            <br />Password: <strong>ChangeMe@123</strong>
+          </div>
         </form>
 
         <div className="danger-alert">

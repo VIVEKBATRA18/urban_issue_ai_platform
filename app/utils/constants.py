@@ -27,7 +27,7 @@ SVM_MODEL_PATH = MODEL_DIR / "svm.joblib"
 LR_MODEL_PATH = MODEL_DIR / "logistic_regression.joblib"
 CNN_WEIGHTS_PATH = MODEL_DIR / "cnn_classifier.weights.h5"
 
-DEFAULT_ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "admin@urbanissues.local")
+DEFAULT_ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "admin@urbanissues.com")
 DEFAULT_ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "ChangeMe@123")
 ADMIN_TOKEN_SECRET = os.getenv("ADMIN_TOKEN_SECRET", "urban-issue-secret-key")
 ADMIN_TOKEN_EXPIRY_MINUTES = int(os.getenv("ADMIN_TOKEN_EXPIRY_MINUTES", "120"))

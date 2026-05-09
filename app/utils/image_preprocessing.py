@@ -15,13 +15,25 @@ def read_image(image_bytes: bytes) -> Image.Image:
 
 def preprocess_for_models(image: Image.Image) -> np.ndarray:
     """
-    Prepare image tensor for CNN/embedding models.
+    Prepare image tensor for CNN/embedding models using robust preprocessing.
 
-    Returns:
-        cnn_input: (1, 224, 224, 3) MobileNetV2-preprocessed tensor
+    This preserves aspect ratio, pads to a neutral background, and applies
+    MobileNetV2 normalization.
     """
-    resized = image.resize(IMAGE_SIZE)
-    image_array = np.asarray(resized, dtype=np.float32)
+    target_width, target_height = IMAGE_SIZE
+    img_width, img_height = image.size
+
+    scale = min(target_width / img_width, target_height / img_height)
+    new_width = int(img_width * scale)
+    new_height = int(img_height * scale)
+
+    resized = image.resize((new_width, new_height), Image.Resampling.LANCZOS)
+    canvas = Image.new("RGB", IMAGE_SIZE, color=(128, 128, 128))
+    paste_x = (target_width - new_width) // 2
+    paste_y = (target_height - new_height) // 2
+    canvas.paste(resized, (paste_x, paste_y))
+
+    image_array = np.asarray(canvas, dtype=np.float32)
     image_array = preprocess_input(image_array)
 
     cnn_input = np.expand_dims(image_array, axis=0)

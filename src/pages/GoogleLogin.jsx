@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from "react";
 import { signInWithPopup, signInWithRedirect, getRedirectResult } from "firebase/auth";
-import { auth, provider } from "../firebase";
+import { auth, provider, db } from "../firebase";
+import { doc, getDoc } from "firebase/firestore";
 import Navbar from "../components/Navbar";
 import googleLogo from "../assets/googlelogo.jpg";
 
 export default function GoogleLogin() {
   const [isLoading, setIsLoading] = useState(false);
   const [loginError, setLoginError] = useState("");
+  const [useDevMode, setUseDevMode] = useState(false);
 
   const buildCitizen = (user) => ({
     name: user.displayName,
@@ -18,10 +20,45 @@ export default function GoogleLogin() {
     uid: user.uid,
   });
 
-  const saveCitizenSession = (user) => {
+  const saveCitizenSession = async (user) => {
+    try {
+      const profileRef = doc(db, "citizens", user.uid);
+      const profileSnap = await getDoc(profileRef);
+
+      if (profileSnap.exists()) {
+        const firebaseProfile = profileSnap.data();
+        console.log("Found existing profile in Firebase:", firebaseProfile);
+
+        const completeCitizen = {
+          ...buildCitizen(user),
+          ...firebaseProfile,
+          isProfileComplete: true,
+        };
+
+        localStorage.setItem("citizen", JSON.stringify(completeCitizen));
+        window.location.href = "/citizen";
+        return;
+      }
+    } catch (error) {
+      console.error("Error checking existing profile:", error);
+      // Continue with normal flow if Firebase check fails
+    }
+
     const citizen = buildCitizen(user);
     localStorage.setItem("citizen", JSON.stringify(citizen));
     window.location.href = "/profile-setup";
+  };
+
+  const loginDevMode = () => {
+    const mockUser = {
+      uid: "dev-user-" + Date.now(),
+      displayName: "Development User",
+      email: "dev@example.com",
+      photoURL: "",
+      phoneNumber: "",
+    };
+
+    saveCitizenSession(mockUser);
   };
 
   const getFirebaseErrorMessage = (error) => {
@@ -62,9 +99,9 @@ export default function GoogleLogin() {
     }
 
     getRedirectResult(auth)
-      .then((result) => {
+      .then(async (result) => {
         if (result?.user) {
-          saveCitizenSession(result.user);
+          await saveCitizenSession(result.user);
         }
       })
       .catch((error) => {
@@ -80,7 +117,7 @@ export default function GoogleLogin() {
 
     try {
       const result = await signInWithPopup(auth, provider);
-      saveCitizenSession(result.user);
+      await saveCitizenSession(result.user);
     } catch (error) {
       console.error("Login Error:", error);
 
@@ -221,6 +258,38 @@ export default function GoogleLogin() {
             />
             {isLoading ? "Signing in..." : "Continue with Google"}
           </button>
+
+          <div style={{ margin: "16px 0", textAlign: "center" }}>
+            <button
+              onClick={() => setUseDevMode(!useDevMode)}
+              style={{
+                background: "transparent",
+                border: "1px solid #666",
+                color: "#ccc",
+                padding: "8px 16px",
+                borderRadius: "4px",
+                cursor: "pointer",
+                fontSize: "12px"
+              }}
+            >
+              {useDevMode ? "Hide" : "Show"} Development Options
+            </button>
+          </div>
+
+          {useDevMode && (
+            <div style={{ marginBottom: "16px" }}>
+              <button
+                className="google-btn"
+                onClick={loginDevMode}
+                style={{ background: "#2d5a2d", border: "1px solid #4ade80" }}
+              >
+                🚀 Development Login (No Firebase Required)
+              </button>
+              <p style={{ fontSize: "12px", color: "#888", marginTop: "8px" }}>
+                Use this for testing when Firebase is not configured
+              </p>
+            </div>
+          )}
 
           <div className="footer-text">
             Secure login powered by Firebase AI

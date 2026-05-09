@@ -9,12 +9,13 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.models.classical_models import predict_classical
 from app.models.cnn_model import predict_cnn
+from app.models.ensemble import compute_ensemble_prediction, analyze_ensemble_predictions
 from app.models.loader import ModelRegistry, load_all_models
 from app.utils.confusion_matrix import compute_confusion_matrices, get_confusion_matrices
 from app.utils.constants import CLASS_LABELS, DEFAULT_ADMIN_EMAIL, DEFAULT_ADMIN_PASSWORD
 from app.utils.auth import create_admin_token, verify_admin_token
 from app.utils.image_preprocessing import preprocess_for_models, read_image
-from app.utils.metrics import compute_metrics, get_metrics
+from app.utils.metrics_improved import compute_metrics, get_metrics, get_model_comparison
 
 MODEL_REGISTRY: ModelRegistry | None = None
 logger = logging.getLogger("urban_issue_backend")
@@ -80,6 +81,7 @@ async def predict(image: UploadFile = File(...)) -> Dict[str, object]:
         raise HTTPException(status_code=400, detail=f"Invalid image file: {exc}") from exc
 
     try:
+        # Get predictions from all models
         cnn_idx, cnn_conf = predict_cnn(MODEL_REGISTRY.cnn, cnn_input)
         embedding_input = MODEL_REGISTRY.feature_extractor.predict(cnn_input, verbose=0)
         rf_idx, rf_conf = predict_classical(MODEL_REGISTRY.random_forest, embedding_input)
@@ -89,6 +91,7 @@ async def predict(image: UploadFile = File(...)) -> Dict[str, object]:
         logger.exception("Prediction pipeline failed")
         raise HTTPException(status_code=500, detail=f"Prediction failed: {exc}") from exc
 
+    # Map to class names
     predictions = {
         "cnn": CLASS_LABELS[cnn_idx],
         "random_forest": CLASS_LABELS[rf_idx],
@@ -102,21 +105,51 @@ async def predict(image: UploadFile = File(...)) -> Dict[str, object]:
         "logistic_regression": round(lr_conf, 4),
     }
 
-    top_model = max(confidence, key=confidence.get)
-    final_prediction = predictions[top_model]
-    elapsed_ms = (time.perf_counter() - request_start) * 1000
-    logger.info("Prediction completed in %.2f ms. Final: %s", elapsed_ms, final_prediction)
+    # IMPROVED ENSEMBLE LOGIC: Confidence-weighted soft voting
+    ensemble_result = compute_ensemble_prediction(
+        predictions=predictions,
+        confidence=confidence,
+        class_labels=CLASS_LABELS,
+        min_avg_confidence=0.45,  # Reject if average < 45%
+        min_ensemble_confidence=0.35,  # Reject if ensemble < 35%
+    )
 
+    # Analyze predictions for debugging
+    analysis = analyze_ensemble_predictions(predictions, confidence)
+
+    elapsed_ms = (time.perf_counter() - request_start) * 1000
+    logger.info(
+        "Prediction completed in %.2f ms. Status: %s. Final: %s",
+        elapsed_ms,
+        ensemble_result.get("status", "UNKNOWN"),
+        ensemble_result.get("final_prediction", "N/A"),
+    )
+
+    # Return comprehensive result
     return {
+        "final_prediction": ensemble_result["final_prediction"],
+        "status": ensemble_result["status"],
+        "reason": ensemble_result.get("reason", ""),
+        "metrics": ensemble_result.get("metrics", {}),
+        "model_predictions": predictions,
+        "model_confidence": confidence,
         "predictions": predictions,
         "confidence": confidence,
-        "final_prediction": final_prediction,
+        "analysis": analysis,
+        "processing_time_ms": round(elapsed_ms, 2),
     }
 
 
 @app.get("/metrics")
-def metrics() -> Dict[str, Dict[str, float]]:
+def metrics() -> Dict[str, object]:
+    """Get detailed metrics including per-class analysis and confusion matrices."""
     return get_metrics()
+
+
+@app.get("/model-comparison")
+def model_comparison() -> Dict[str, object]:
+    """Get quick model comparison for debugging."""
+    return get_model_comparison()
 
 
 @app.get("/confusion-matrix")

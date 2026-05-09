@@ -27,7 +27,7 @@ def load_all_models() -> ModelRegistry:
     x_val = preprocess_batch(x_val_raw)
 
     feature_extractor = build_feature_extractor()
-    cnn_model = load_or_train_cnn(build_cnn_model(), x_train, y_train)
+    cnn_model = load_or_train_cnn(build_cnn_model(), x_train, y_train, x_val, y_val)
 
     train_embeddings = feature_extractor.predict(x_train, verbose=0)
     val_embeddings = feature_extractor.predict(x_val, verbose=0)

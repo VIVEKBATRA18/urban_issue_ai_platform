@@ -2,8 +2,11 @@ import React, { useState, useEffect } from "react";
 import Navbar from "../components/Navbar";
 import { cities } from "../data/cities";
 // --- FIREBASE IMPORTS ---
-import { db } from "../firebase";
+import { db, auth } from "../firebase";
 import { collection, onSnapshot, doc, updateDoc, deleteDoc, query, orderBy } from "firebase/firestore";
+import { signInAnonymously, onAuthStateChanged } from "firebase/auth";
+// --- API IMPORTS ---
+import { verifyAdminToken } from "../services/api";
 
 export default function AdminDashboard() {
   const [issues, setIssues] = useState([]);
@@ -13,24 +16,69 @@ export default function AdminDashboard() {
   const [viewingIssue, setViewingIssue] = useState(null);
 
   useEffect(() => {
-    const admin = JSON.parse(localStorage.getItem("adminUser") || "null");
-    if (!admin?.token) {
-      window.location.href = "/admin-login";
-      return;
-    }
+    const verifyAndLoadData = async () => {
+      const admin = JSON.parse(localStorage.getItem("adminUser") || "null");
+      if (!admin?.token) {
+        window.location.href = "/admin-login";
+        return;
+      }
 
-    // --- REAL-TIME CLOUD SYNC ---
-    const q = query(collection(db, "reports"), orderBy("createdAt", "desc"));
-    
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const data = snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      }));
-      setIssues(data);
-    });
+      // Verify admin token with backend
+      try {
+        const tokenVerification = await verifyAdminToken(admin.token);
+        if (!tokenVerification.valid) {
+          alert("Admin session expired. Please login again.");
+          localStorage.removeItem("adminUser");
+          window.location.href = "/admin-login";
+          return;
+        }
+      } catch (error) {
+        console.error("Token verification failed:", error);
+        alert("Admin session expired. Please login again.");
+        localStorage.removeItem("adminUser");
+        window.location.href = "/admin-login";
+        return;
+      }
 
-    return () => unsubscribe(); 
+      // Skip Firebase authentication when using emulator
+      const isUsingEmulator = window.location.hostname === 'localhost';
+      if (!isUsingEmulator) {
+        try {
+          console.log("Attempting Firebase anonymous authentication...");
+          await signInAnonymously(auth);
+          console.log("✅ Firebase authentication successful");
+        } catch (error) {
+          console.log("⚠️ Firebase authentication failed:", error.message);
+          // Continue anyway since emulator allows operations without auth
+        }
+      } else {
+        console.log("Using Firestore emulator - skipping authentication");
+      }
+
+      console.log("Setting up Firestore listeners...");
+
+      // --- REAL-TIME CLOUD SYNC ---
+      const q = query(collection(db, "reports"), orderBy("createdAt", "desc"));
+      
+      console.log("Setting up Firestore snapshot listener...");
+      const unsubscribe = onSnapshot(q, (snapshot) => {
+        console.log(`Received ${snapshot.docs.length} reports from Firestore`);
+        const data = snapshot.docs.map(doc => ({
+          id: doc.id,
+          ...doc.data()
+        }));
+        setIssues(data);
+      }, (error) => {
+        console.error("Firestore listener error:", error);
+      });
+
+      return () => {
+        console.log("Cleaning up Firestore listener");
+        unsubscribe();
+      };
+    };
+
+    verifyAndLoadData();
   }, []);
 
   const normalizeCategory = (issue) => {
@@ -92,25 +140,57 @@ export default function AdminDashboard() {
   };
 
   const updateStatus = async (docId, newStatus) => {
+    // Verify admin token before operation
+    const admin = JSON.parse(localStorage.getItem("adminUser") || "null");
+    if (!admin?.token) {
+      alert("Admin session expired. Please login again.");
+      window.location.href = "/admin-login";
+      return;
+    }
+
     try {
+      console.log("🔄 Updating status for document:", docId, "to:", newStatus);
       const reportRef = doc(db, "reports", docId);
-      // Now updates status instead of deleting, so it counts in "Resolved" stats
       await updateDoc(reportRef, { status: newStatus });
+      console.log("✅ Status updated successfully");
       alert(`✅ Status updated to ${newStatus}`);
       setViewingIssue(null);
     } catch (error) {
-      console.error("Error updating document: ", error);
-      alert("❌ Error updating issue.");
+      console.error("❌ Error updating document:", error);
+      if (error.code === 'permission-denied') {
+        alert("❌ Permission denied. Check Firebase configuration.");
+      } else if (error.code === 'unavailable') {
+        alert("❌ Firestore unavailable. Check emulator connection.");
+      } else {
+        alert(`❌ Error updating issue: ${error.message || "Unknown error"}`);
+      }
     }
   };
 
   const deleteReport = async (docId) => {
+    // Verify admin token before operation
+    const admin = JSON.parse(localStorage.getItem("adminUser") || "null");
+    if (!admin?.token) {
+      alert("Admin session expired. Please login again.");
+      window.location.href = "/admin-login";
+      return;
+    }
+
     if(window.confirm("Are you sure you want to permanently DELETE this report?")) {
         try {
+            console.log("🗑️ Deleting document:", docId);
             await deleteDoc(doc(db, "reports", docId));
+            console.log("✅ Report deleted successfully");
             alert("🗑️ Report permanently removed.");
         } catch (error) {
-            alert("❌ Error deleting.");
+            console.error("❌ Error deleting document:", error);
+            if (error.code === 'permission-denied') {
+              alert("❌ Permission denied. Check Firebase configuration.");
+            } else if (error.code === 'unavailable') {
+              alert("❌ Firestore unavailable. Check emulator connection.");
+            } else {
+              alert(`❌ Error deleting report: ${error.message || "Unknown error"}`);
+            }
         }
     }
   };
